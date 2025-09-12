@@ -3,6 +3,7 @@
 #include "user/user.h"
 #include "kernel/fs.h"
 #include "kernel/fcntl.h"
+#include "kernel/param.h"
 
 char*
 fmtname(char *path)
@@ -17,7 +18,24 @@ fmtname(char *path)
 }
 
 void
-find(char *path, char *name)
+run_exec(char *path, int exec_argc, char *exec_argv[])
+{
+  char *argv[MAXARG];
+  for (int i = 0; i < exec_argc; i++) {
+    argv[i] = exec_argv[i];
+  }
+  argv[exec_argc] = path;
+  argv[exec_argc+1] = 0;
+
+  if (fork() == 0) {
+    exec(argv[0], argv);
+  } else {
+    wait(0);
+  }
+}
+
+void
+find(char *path, char *name, int exec_argc, char *exec_argv[])
 {
   char buf[512], *p;
   int fd;
@@ -38,7 +56,11 @@ find(char *path, char *name)
   switch(st.type){
     case T_FILE:
       if (strcmp(fmtname(path), name) == 0) {
-        printf("%s\n", path);
+        if (exec_argc == -1) {
+          printf("%s\n", path);
+        } else {
+          run_exec(path, exec_argc, exec_argv);
+        }
       }
       break;
 
@@ -55,7 +77,7 @@ find(char *path, char *name)
         continue;
       memmove(p, de.name, DIRSIZ);
       p[DIRSIZ] = 0;
-      find(buf, name);
+      find(buf, name, exec_argc, exec_argv);
     }
     break;
   }
@@ -67,10 +89,30 @@ main(int argc, char *argv[])
 {
   if(argc < 3){
     exit(1);
-  } 
-  char *filename = argv[argc-1];
-  for (int i = 1; i < argc-1; i++) {
-    find(argv[i], filename);
+  }
+  
+  // check if "-exec" appears
+  int execpos = -1;
+  for (int i = 1; i < argc; i++) {
+    if(strcmp(argv[i], "-exec") == 0) {
+      execpos = i;
+      break;
+    }
+  }
+
+  if(execpos == -1) {
+    char *filename = argv[argc-1];
+    for (int i = 1; i < argc-1; i++) {
+      find(argv[i], filename, -1, 0);
+    }
+  } else {
+    char *filename = argv[execpos-1];
+    int exec_argc = argc - execpos - 1;
+    char **exec_argv = &argv[execpos+1];
+
+    for (int i = 1; i < execpos-1; i++) {
+      find(argv[i], filename, exec_argc, exec_argv);
+    }
   }
   exit(0);
 }
