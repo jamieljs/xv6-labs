@@ -60,6 +60,45 @@ main(int argc, char *argv[])
 void
 memdump(char *fmt, char *data)
 {
-  // Your code here.
-
+  while (*fmt) {
+    switch (*fmt) {
+      case 'i': {
+        int val = *(int *)data;
+        printf("%d\n", val);
+        data += 4;
+        break;
+      }
+      case 'p': {
+        uint64 val = *(uint64 *)data;
+        printf("%lx\n", val);
+        data += 8;
+        break;
+      }
+      case 'h': {
+        uint16 val = *(uint16 *)data;
+        printf("%d\n", val);
+        data += 2;
+        break;
+      }
+      case 'c': {
+        char val = *data;
+        printf("%c\n", val);
+        data += 1;
+        break;
+      }
+      case 's': {
+        char *ptr = *(char **)data;
+        printf("%s\n", ptr);
+        data += 8;
+        break;
+      }
+      case 'S': {
+        printf("%s\n", data);
+        data += strlen(data) + 1;
+        break;
+      }
+      default: return;
+    }
+    fmt++;
+  }
 }
