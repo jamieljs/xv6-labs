@@ -278,6 +278,10 @@ kfork(void)
 
   // Cause fork to return 0 in the child.
   np->trapframe->a0 = 0;
+  
+  // copy sandbox info
+  np->sandbox_mask = p->sandbox_mask;
+  safestrcpy(np->sandbox_path, p->sandbox_path, sizeof(p->sandbox_path));
 
   // increment reference counts on open file descriptors.
   for(i = 0; i < NOFILE; i++)
