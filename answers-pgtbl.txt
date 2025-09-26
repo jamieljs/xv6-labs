@@ -1,0 +1,43 @@
+For every page table entry in the print_pgtbl output, explain what it logically contains and what its permission bits are. Figure 3.4 in the xv6 book might be helpful, although note that the figure might have a slightly different set of pages than process that's being inspected here. Note that xv6 doesn't place the virtual pages consecutively in physical memory.
+for convenience: 0x5B=0b01011011; 0x17=0b00010111; 0x7=0b00000111; 0xD7=0b11010111; 0xC7=0b11000111; 0x4B=0b01001011
+meanings of bits from right to left: valid, readable, writable, executable, user, global, accessed, dirty
+va 0x0 pte 0x21FC885B pa 0x87F22000 perm 0x5B           -> text page with physical address 0x87F22000; permission bits are valid, readable, executable, user, accessed
+va 0x1000 pte 0x21FC7C5B pa 0x87F1F000 perm 0x5B        -> text page with physical address 0x87F1F000; permission bits are valid, readable, executable, user, accessed
+va 0x2000 pte 0x21FC7817 pa 0x87F1E000 perm 0x17        -> data page with physical address 0x87F1E000; permission bits are valid, readable, writable, user
+va 0x3000 pte 0x21FC7407 pa 0x87F1D000 perm 0x7         -> guard page with physical address 0x87F1D000; permission bits are valid, readable, writable
+va 0x4000 pte 0x21FC70D7 pa 0x87F1C000 perm 0xD7        -> stack page with physical address 0x87F1C000; permission bits are valid, readable, writable, user, accessed, dirty
+va 0x5000 pte 0x0 pa 0x0 perm 0x0                       -> unmapped addresses
+va 0x6000 pte 0x0 pa 0x0 perm 0x0                       -> unmapped addresses
+va 0x7000 pte 0x0 pa 0x0 perm 0x0                       -> unmapped addresses
+va 0x8000 pte 0x0 pa 0x0 perm 0x0                       -> unmapped addresses
+va 0x9000 pte 0x0 pa 0x0 perm 0x0                       -> unmapped addresses
+va 0x3FFFFF6000 pte 0x0 pa 0x0 perm 0x0                 -> unmapped addresses
+va 0x3FFFFF7000 pte 0x0 pa 0x0 perm 0x0                 -> unmapped addresses
+va 0x3FFFFF8000 pte 0x0 pa 0x0 perm 0x0                 -> unmapped addresses
+va 0x3FFFFF9000 pte 0x0 pa 0x0 perm 0x0                 -> unmapped addresses
+va 0x3FFFFFA000 pte 0x0 pa 0x0 perm 0x0                 -> unmapped addresses
+va 0x3FFFFFB000 pte 0x0 pa 0x0 perm 0x0                 -> unmapped addresses
+va 0x3FFFFFC000 pte 0x0 pa 0x0 perm 0x0                 -> unmapped addresses
+va 0x3FFFFFD000 pte 0x0 pa 0x0 perm 0x0                 -> unmapped addresses
+va 0x3FFFFFE000 pte 0x21FD08C7 pa 0x87F42000 perm 0xC7  -> trapframe page with physical address 0x87F42000; permission bits are valid, readable, writable, accessed, dirty
+va 0x3FFFFFF000 pte 0x2000184B pa 0x80006000 perm 0x4B  -> trampoline page with physical address 0x80006000; permission bits are valid, readable, executable, accessed
+
+Which other xv6 system call(s) could be made faster using this shared page? Explain how.
+System calls that only read values and don't need arguments or cause any side effects, such as uptime
+
+For every leaf page in the vmprint output, explain what it logically contains and what its permission bits are, and how it relates to the output of the earlier print_pgtbl() exercise above. Figure 3.4 in the xv6 book might be helpful, although note that the figure might have a slightly different set of pages than the process that's being inspected here.
+page table 0x0000000085f22000
+ ..0x0000000000000000: pte 0x00000000217c7801 pa 0x0000000085f1e000
+ .. ..0x0000000000000000: pte 0x00000000217c7401 pa 0x0000000085f1d000
+ .. .. ..0x0000000000000000: pte 0x00000000217c7c5b pa 0x0000000085f1f000 -> text page; permission bits are valid, readable, executable, user, accessed
+ .. .. ..0x0000000000001000: pte 0x00000000217c705b pa 0x0000000085f1c000 -> text page; permission bits are valid, readable, executable, user, accessed
+ .. .. ..0x0000000000002000: pte 0x00000000217c6cd7 pa 0x0000000085f1b000 -> data page; permission bits are valid, readable, writable, user
+ .. .. ..0x0000000000003000: pte 0x00000000217c6807 pa 0x0000000085f1a000 -> guard page; permission bits are valid, readable, writable
+ .. .. ..0x0000000000004000: pte 0x00000000217c64d7 pa 0x0000000085f19000 -> stack page; permission bits are valid, readable, writable, user, accessed, dirty
+ ..0x0000003fc0000000: pte 0x00000000217c8401 pa 0x0000000085f21000
+ .. ..0xffffffffffe00000: pte 0x00000000217c8001 pa 0x0000000085f20000
+ .. .. ..0xffffffffffffd000: pte 0x00000000217d4853 pa 0x0000000085f52000 -> usyscall page; permission bits are valid, readable, user
+ .. .. ..0xffffffffffffe000: pte 0x00000000217d00c7 pa 0x0000000085f40000 -> trapframe page; permission bits are valid, readable, writable, accessed, dirty
+ .. .. ..0xfffffffffffff000: pte 0x000000002000184b pa 0x0000000080006000 -> trampoline page; permission bits are valid, readable, executable, accessed
+most of the pages/permission bits are the same as in the first question except for the usyscall page that we added.
+
