@@ -65,6 +65,7 @@ sys_sbrk(void)
 uint64
 sys_pause(void)
 {
+  backtrace();
   int n;
   uint ticks0;
 
@@ -104,4 +105,39 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+uint64
+sys_sigalarm(void)
+{
+  int ticks;
+  uint64 handler;
+
+  argint(0, &ticks);
+  argaddr(1, &handler);
+
+  struct proc *p = myproc();
+  acquire(&p->lock);
+  p->alarminterval = ticks;
+  p->alarmticks = 0;
+  p->inhandler = 0;
+  p->alarmhandler = handler;
+  release(&p->lock);
+  
+  return 0;
+}
+
+uint64
+sys_sigreturn(void)
+{
+  struct proc *p = myproc();
+  acquire(&p->lock);
+  struct trapframe backup = p->alarm_trapframe;
+  *p->trapframe = backup;
+
+  p->alarmticks = 0;
+  p->inhandler = 0;
+  release(&p->lock);
+
+  return backup.a0;
 }

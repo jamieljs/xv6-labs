@@ -1,0 +1,21 @@
+Which registers contain arguments to functions? For example, which register holds 13 in main's call to printf?
+Registers a0 to a7 hold function arguments. Register a2 holds 13.
+
+Where is the call to function f in the assembly code for main? Where is the call to g? (Hint: the compiler may inline functions.)
+There is no call to f or g because g was inlined into f and f was inlined into main. The result of f(8)+1 (=(8+3)+1=12) was directly loaded into a1 at 0x26: li	a1,12
+
+At what address is the function printf located?
+0x6f6
+
+What value is in the register ra just after the jalr to printf in main?
+0x34 (the instruction after the jal to printf)
+
+What is the output?
+He110 World
+
+If the RISC-V were instead big-endian what would you set i to in order to yield the same output? Would you need to change 57616 to a different value?
+0x726c6400
+No need to change 57616 because converting between decimal and hexadecimal in the argument does not depend on endianness
+
+In the following code, what is going to be printed after 'y='? (note: the answer is not a specific value.) Why does this happen?
+It will print whatever garbage value was in register a2 before the printf command, as an integer.
