@@ -365,12 +365,8 @@ cowbreak(pagetable_t pagetable, uint64 va)
   if(mem == 0) return 0;
   memmove((void*)mem, (void*)pa, PGSIZE);
 
-  if (mappages(pagetable, va, PGSIZE, mem, (flags | PTE_W) & ~PTE_C) != 0) {
-    kfree((void*)mem);
-    return 0;
-  }
-
-  decrementref(pa);
+  *pte = PA2PTE(mem) | ((flags | PTE_W) & (~PTE_C));
+  kfree((void*)pa);
   sfence_vma();
   return mem;
 }
@@ -504,7 +500,13 @@ vmfault(pagetable_t pagetable, uint64 va, int read)
   va = PGROUNDDOWN(va);
   
   pte_t *pte = walk(pagetable, va, 0);
-  if (pte == 0 || (*pte & PTE_V) == 0) {
+
+  if ((*pte & PTE_W) == 0) {
+    if (!read && (*pte & PTE_C)) return cowbreak(pagetable, va);
+    return 0;
+  }
+
+  if (pte == 0 || (*pte & PTE_V) == 0 || (*pte & PTE_U) != 0) {
     mem = (uint64) kalloc();
     if(mem == 0)
       return 0;
@@ -516,10 +518,6 @@ vmfault(pagetable_t pagetable, uint64 va, int read)
     return mem;
   }
 
-  if (!read) {
-    if (*pte & PTE_C) return cowbreak(pagetable, va);
-    if ((*pte & PTE_W) == 0) return 0;
-  }
   return PTE2PA(*pte);
 }
 
