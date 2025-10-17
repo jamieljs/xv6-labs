@@ -316,14 +316,13 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
         // uvmdealloc(new, i, 0);
         goto err;
       }
+      *pte = PA2PTE(pa) | flags;
     } else {
       if(mappages(new, i, PGSIZE, pa, flags) != 0){
         // uvmdealloc(new, i, 0);
         goto err;
       }
     }
-    *pte = PA2PTE(pa) | flags;
-    sfence_vma();
     incrementref(pa);
   }
   return 0;
@@ -344,6 +343,36 @@ uvmclear(pagetable_t pagetable, uint64 va)
   if(pte == 0)
     panic("uvmclear");
   *pte &= ~PTE_U;
+}
+
+uint64
+cowbreak(pagetable_t pagetable, uint64 va)
+{
+  pte_t *pte = walk(pagetable, va, 0);
+  if (pte == 0 || (*pte & PTE_V) == 0 || (*pte & PTE_C) == 0) return 0;
+
+  uint64 pa = PTE2PA(*pte);
+  uint flags = PTE_FLAGS(*pte);
+
+  if(getref(pa) == 1){
+    *pte |= PTE_W;
+    *pte &= ~PTE_C;
+    sfence_vma();
+    return pa;
+  }
+
+  uint64 mem = (uint64)kalloc();
+  if(mem == 0) return 0;
+  memmove((void*)mem, (void*)pa, PGSIZE);
+
+  if (mappages(pagetable, va, PGSIZE, mem, (flags | PTE_W) & ~PTE_C) != 0) {
+    kfree((void*)mem);
+    return 0;
+  }
+
+  decrementref(pa);
+  sfence_vma();
+  return mem;
 }
 
 // Copy from kernel to user.
@@ -373,21 +402,8 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
     // forbid copyout over read-only user text pages.
     if((*pte & PTE_W) == 0) {
       if ((*pte & PTE_C) == 0) return -1;
-      uint flags = PTE_FLAGS(*pte);
-
-      if(getref(pa0) > 1){
-        uint64 mem = (uint64)kalloc();
-        if(mem == 0) return -1;
-        memmove((void*)mem, (void*)pa0, PGSIZE);
-        decrementref(pa0);
-
-        *pte = PA2PTE(mem) | (flags | PTE_W);
-        *pte &= ~PTE_C;
-      } else {
-        *pte |= PTE_W;
-        *pte &= ~PTE_C;
-      }
-      pa0 = PTE2PA(*pte);
+      pa0 = cowbreak(pagetable, va0);
+      if (pa0 == 0) return -1;
     }
 
     n = PGSIZE - (dstva - va0);
@@ -486,40 +502,25 @@ vmfault(pagetable_t pagetable, uint64 va, int read)
   if (va >= p->sz)
     return 0;
   va = PGROUNDDOWN(va);
-  int mapped = ismapped(pagetable, va);
-  if (mapped == 1) {
-    return 0;
-  } else if (mapped == 2 && read == 0) {
-    pte_t *pte = walk(pagetable, va, 0);
-    if (pte == 0) return 0;
-
-    uint64 pa = PTE2PA(*pte);
-    uint flags = PTE_FLAGS(*pte);
-
-    if(getref(pa) > 1){
-      mem = (uint64)kalloc();
-      if(mem == 0) return 0;
-      memmove((void*)mem, (void*)pa, PGSIZE);
-      decrementref(pa);
-
-      *pte = PA2PTE(mem) | (flags | PTE_W);
-      *pte &= ~PTE_C;
-      return mem;
-    } else {
-      *pte |= PTE_W;
-      *pte &= ~PTE_C;
-      return pa;
+  
+  pte_t *pte = walk(pagetable, va, 0);
+  if (pte == 0 || (*pte & PTE_V) == 0) {
+    mem = (uint64) kalloc();
+    if(mem == 0)
+      return 0;
+    memset((void *) mem, 0, PGSIZE);
+    if (mappages(p->pagetable, va, PGSIZE, mem, PTE_W|PTE_U|PTE_R) != 0) {
+      kfree((void *)mem);
+      return 0;
     }
+    return mem;
   }
-  mem = (uint64) kalloc();
-  if(mem == 0)
-    return 0;
-  memset((void *) mem, 0, PGSIZE);
-  if (mappages(p->pagetable, va, PGSIZE, mem, PTE_W|PTE_U|PTE_R) != 0) {
-    kfree((void *)mem);
-    return 0;
+
+  if (!read) {
+    if (*pte & PTE_C) return cowbreak(pagetable, va);
+    if ((*pte & PTE_W) == 0) return 0;
   }
-  return mem;
+  return PTE2PA(*pte);
 }
 
 int
@@ -530,7 +531,6 @@ ismapped(pagetable_t pagetable, uint64 va)
     return 0;
   }
   if (*pte & PTE_V){
-    if (*pte & PTE_C) return 2;
     return 1;
   }
   return 0;
