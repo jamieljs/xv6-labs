@@ -59,6 +59,9 @@ void            ireclaim(int);
 void*           kalloc(void);
 void            kfree(void *);
 void            kinit(void);
+void            incrementref(uint64);
+void            decrementref(uint64);
+int             getref(uint64);
 
 // log.c
 void            initlog(int, struct superblock*);

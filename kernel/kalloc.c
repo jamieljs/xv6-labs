@@ -14,6 +14,21 @@ void freerange(void *pa_start, void *pa_end);
 extern char end[]; // first address after kernel.
                    // defined by kernel.ld.
 
+#define NPAGE (1LL << 20)
+static int refcount[NPAGE];
+static inline int pa2index(uint64 pa) {
+  return (pa - (uint64)end) / PGSIZE;
+}
+inline void incrementref(uint64 pa) {
+  refcount[pa2index(pa)]++;
+}
+inline void decrementref(uint64 pa) {
+  refcount[pa2index(pa)]--;
+}
+inline int getref(uint64 pa) {
+  return refcount[pa2index(pa)];
+}
+
 struct run {
   struct run *next;
 };
@@ -46,6 +61,13 @@ freerange(void *pa_start, void *pa_end)
 void
 kfree(void *pa)
 {
+  int index = pa2index((uint64)pa);
+  if (refcount[index] > 1) {
+    refcount[index]--;
+    return;
+  }
+  refcount[index] = 0;
+
   struct run *r;
 
   if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
@@ -76,7 +98,9 @@ kalloc(void)
     kmem.freelist = r->next;
   release(&kmem.lock);
 
-  if(r)
+  if(r) {
     memset((char*)r, 5, PGSIZE); // fill with junk
+    refcount[pa2index((uint64)r)] = 1;
+  }
   return (void*)r;
 }
