@@ -19,6 +19,38 @@ static uint8 host_mac[ETHADDR_LEN] = { 0x52, 0x55, 0x0a, 0x00, 0x02, 0x02 };
 
 static struct spinlock netlock;
 
+#define MAX_PKTS 16
+#define MAX_PORTS 65536
+
+struct udp_pkt {
+  char *buf;
+  int payload_len;
+  uint32 src_ip; // host byte order
+  uint16 src_port; // host byte order
+};
+
+struct udp_listener {
+  int inuse;
+  struct udp_pkt q[MAX_PKTS];
+  int head;
+  int tail;
+  int n;
+};
+
+static struct udp_listener listeners[MAX_PORTS];
+
+void
+dequeue_listener(int i)
+{
+  int j = listeners[i].head;
+  if(listeners[i].q[j].buf){
+    kfree(listeners[i].q[j].buf);
+    listeners[i].q[j].buf = 0;
+  }
+  listeners[i].head = (j + 1) % MAX_PKTS;
+  listeners[i].n--;
+}
+
 void
 netinit(void)
 {
@@ -34,11 +66,28 @@ netinit(void)
 uint64
 sys_bind(void)
 {
-  //
-  // Your code here.
-  //
+  int port;
+  argint(0, &port);
+  
+  if (port < 0 || port >= MAX_PORTS) return -1;
 
-  return -1;
+  acquire(&netlock);
+
+  if (listeners[port].inuse) {
+    release(&netlock);
+    return -1;
+  }
+
+  listeners[port].inuse = 1;
+  listeners[port].head = listeners[port].tail = listeners[port].n = 0;
+  for(int j = 0; j < MAX_PKTS; j++){
+    listeners[port].q[j].buf = 0;
+    listeners[port].q[j].payload_len = 0;
+    listeners[port].q[j].src_ip = 0;
+    listeners[port].q[j].src_port = 0;
+  }
+  release(&netlock);
+  return 0;
 }
 
 //
@@ -49,10 +98,23 @@ sys_bind(void)
 uint64
 sys_unbind(void)
 {
-  //
-  // Optional: Your code here.
-  //
+  int port;
+  argint(0, &port);
 
+  if (port < 0 || port >= MAX_PORTS) return -1;
+
+  acquire(&netlock);
+
+  if (listeners[port].inuse == 0) {
+    release(&netlock);
+    return -1;
+  }
+
+  while (listeners[port].n > 0) {
+    dequeue_listener(port);
+  }
+  listeners[port].inuse = 0;
+  release(&netlock);
   return 0;
 }
 
@@ -74,10 +136,54 @@ sys_unbind(void)
 uint64
 sys_recv(void)
 {
-  //
-  // Your code here.
-  //
-  return -1;
+  int dport;
+  uint64 src;
+  uint64 sport;
+  uint64 buf;
+  int maxlen;
+
+  argint(0, &dport);
+  argaddr(1, &src);
+  argaddr(2, &sport);
+  argaddr(3, &buf);
+  argint(4, &maxlen);
+
+  struct proc *p = myproc();
+
+  acquire(&netlock);
+
+  if (listeners[dport].inuse == 0) {
+    release(&netlock);
+    return -1;
+  }
+
+  while(listeners[dport].n == 0){
+    sleep(&listeners[dport], &netlock);
+  }
+
+  struct udp_pkt pkt = listeners[dport].q[listeners[dport].head];
+
+  if(copyout(p->pagetable, src, (char *)&pkt.src_ip, sizeof(pkt.src_ip)) < 0 ||
+     copyout(p->pagetable, sport, (char *)&pkt.src_port, sizeof(pkt.src_port)) < 0){
+    release(&netlock);
+    kfree(pkt.buf);
+    return -1;
+  }
+
+  int copy_len = pkt.payload_len;
+  if(copy_len > maxlen) copy_len = maxlen;
+
+  char *payload = pkt.buf + sizeof(struct eth) + sizeof(struct ip) + sizeof(struct udp);
+  if(copyout(p->pagetable, buf, payload, copy_len) < 0){
+    release(&netlock);
+    kfree(pkt.buf);
+    return -1;
+  }
+
+  dequeue_listener(dport);
+  release(&netlock);
+
+  return copy_len;
 }
 
 // This code is lifted from FreeBSD's ping.c, and is copyright by the Regents
@@ -188,10 +294,48 @@ ip_rx(char *buf, int len)
     printf("ip_rx: received an IP packet\n");
   seen_ip = 1;
 
-  //
-  // Your code here.
-  //
+  if(len < sizeof(struct eth) + sizeof(struct ip) + sizeof(struct udp)){
+    kfree(buf);
+    return;
+  }
+
+  struct eth *eth = (struct eth *)buf;
+  struct ip *ip = (struct ip *)(eth + 1);
+
+  if(ip->ip_p != IPPROTO_UDP){
+    kfree(buf);
+    return;
+  }
+
+  struct udp *udp = (struct udp *)(ip + 1);
+  int dport = ntohs(udp->dport);
+  int sport = ntohs(udp->sport);
+  int ulen = ntohs(udp->ulen);
+
+  if(ulen < sizeof(struct udp)){
+    kfree(buf);
+    return;
+  }
+
+  acquire(&netlock);
   
+  if (listeners[dport].inuse == 0 || listeners[dport].n == MAX_PKTS) {
+    release(&netlock);
+    kfree(buf);
+    return;
+  }
+
+  struct udp_pkt *pkt = &listeners[dport].q[listeners[dport].tail];
+
+  pkt->buf = buf;
+  pkt->payload_len = ulen - sizeof(struct udp);
+  pkt->src_ip = ntohl(ip->ip_src);
+  pkt->src_port = sport;
+
+  listeners[dport].tail = (listeners[dport].tail + 1) % MAX_PKTS;
+  listeners[dport].n++;
+  wakeup(&listeners[dport]);
+  release(&netlock);
 }
 
 //
