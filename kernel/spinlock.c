@@ -124,28 +124,67 @@ release(struct spinlock *lk)
 static void
 read_acquire_inner(struct rwspinlock *rwlk)
 {
-  // Replace this with your implementation.
-  acquire(&rwlk->l);
+  for (;;) {
+    acquire(&rwlk->l);
+
+    while (__atomic_load_n(&rwlk->waiting_writers, __ATOMIC_ACQUIRE) != 0 ||
+           __atomic_load_n(&rwlk->writing, __ATOMIC_ACQUIRE) != 0) {
+      release(&rwlk->l);
+      acquire(&rwlk->l);
+    }
+
+    __atomic_fetch_add(&rwlk->readers, 1, __ATOMIC_ACQ_REL);
+
+    if (__atomic_load_n(&rwlk->waiting_writers, __ATOMIC_ACQUIRE) == 0 &&
+        __atomic_load_n(&rwlk->writing, __ATOMIC_ACQUIRE) == 0) {
+      release(&rwlk->l);
+      break;
+    }
+
+    __atomic_fetch_sub(&rwlk->readers, 1, __ATOMIC_ACQ_REL);
+    release(&rwlk->l);
+  }
 }
 
 static void
 read_release_inner(struct rwspinlock *rwlk)
 {
-  // Replace this with your implementation.
+  acquire(&rwlk->l);
+  int prev = __atomic_fetch_sub(&rwlk->readers, 1, __ATOMIC_ACQ_REL);
+  if (prev <= 0) panic("read_release: no existing reader found");
   release(&rwlk->l);
 }
 
 static void
 write_acquire_inner(struct rwspinlock *rwlk)
 {
-  // Replace this with your implementation.
   acquire(&rwlk->l);
+  __atomic_fetch_add(&rwlk->waiting_writers, 1, __ATOMIC_ACQ_REL);
+
+  for (;;) {
+    if (__atomic_load_n(&rwlk->readers, __ATOMIC_ACQUIRE) == 0 &&
+        __atomic_load_n(&rwlk->writing, __ATOMIC_ACQUIRE) == 0) {
+      int expected = 0;
+      if (__atomic_compare_exchange_n(&rwlk->writing, &expected, 1,
+                                      /*weak*/ 0,
+                                      __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        break;
+      }
+    }
+    release(&rwlk->l);
+    acquire(&rwlk->l);
+  }
+
+  __atomic_fetch_sub(&rwlk->waiting_writers, 1, __ATOMIC_ACQ_REL);
+  release(&rwlk->l);
 }
 
 static void
 write_release_inner(struct rwspinlock *rwlk)
 {
-  // Replace this with your implementation.
+  acquire(&rwlk->l);
+  int prev = __atomic_exchange_n(&rwlk->writing, 0, __ATOMIC_ACQ_REL);
+  if (prev != 1) panic("write_release: no existing writer found");
   release(&rwlk->l);
 }
 
@@ -182,6 +221,9 @@ initrwlock(struct rwspinlock *rwlk)
 {
   // Replace this with your implementation.
   initlock(&rwlk->l, "rwlk");
+  __atomic_store_n(&rwlk->readers, 0, __ATOMIC_RELAXED);
+  __atomic_store_n(&rwlk->writing, 0, __ATOMIC_RELAXED);
+  __atomic_store_n(&rwlk->waiting_writers, 0, __ATOMIC_RELAXED);
 }
 
 // Test rwspinlock implementation.
