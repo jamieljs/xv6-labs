@@ -16,6 +16,8 @@
 #include "file.h"
 #include "fcntl.h"
 
+static struct inode* create(char *path, short type, short major, short minor);
+
 // Fetch the nth word-sized system call argument as a file descriptor
 // and return both the descriptor and the corresponding struct file.
 static int
@@ -167,6 +169,39 @@ bad:
   iunlockput(ip);
   end_op();
   return -1;
+}
+
+uint64
+sys_symlink(void)
+{
+  char target[MAXPATH], path[MAXPATH];
+  struct inode *ip;
+  int target_len;
+
+  if(argstr(0, target, MAXPATH) < 0 || argstr(1, path, MAXPATH) < 0)
+    return -1;
+
+  target_len = strlen(target) + 1;
+  if(target_len > MAXPATH)
+    return -1;
+
+  begin_op();
+  if((ip = create(path, T_SYMLINK, 0, 0)) == 0){
+    end_op();
+    return -1;
+  }
+  
+  if(writei(ip, 0, (uint64)target, 0, target_len) != target_len){
+    iunlockput(ip);
+    end_op();
+    return -1;
+  }
+
+  ip->size = target_len;
+  iupdate(ip);
+  iunlockput(ip);
+  end_op();
+  return 0;
 }
 
 // Is the directory dp empty except for "." and ".." ?
@@ -323,11 +358,48 @@ sys_open(void)
       return -1;
     }
   } else {
+    int depth = 0;
     if((ip = namei(path)) == 0){
       end_op();
       return -1;
     }
     ilock(ip);
+
+    while(ip->type == T_SYMLINK && !(omode & O_NOFOLLOW)) {
+      char target[MAXPATH];
+      int n;
+
+      if(++depth > 10) {
+        iunlockput(ip);
+        end_op();
+        return -1;
+      }
+
+      if(ip->size <= 0 || ip->size > MAXPATH) {
+        iunlockput(ip);
+        end_op();
+        return -1;
+      }
+
+      n = readi(ip, 0, (uint64)target, 0, ip->size);
+      if(n != ip->size) {
+        iunlockput(ip);
+        end_op();
+        return -1;
+      }
+
+      target[ip->size - 1] = '\0';
+
+      iunlockput(ip);
+
+      if((ip = namei(target)) == 0){
+        end_op();
+        return -1;
+      }
+      ilock(ip);
+
+    }
+
     if(ip->type == T_DIR && omode != O_RDONLY){
       iunlockput(ip);
       end_op();
