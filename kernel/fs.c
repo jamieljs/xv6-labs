@@ -405,8 +405,8 @@ ireclaim(int dev)
 static uint
 bmap(struct inode *ip, uint bn)
 {
-  uint addr, addr2, addr3, *a, *a2;
-  struct buf *bp, *bp2;
+  uint addr, *a;
+  struct buf *bp;
 
   if(bn < NDIRECT){
     if((addr = ip->addrs[bn]) == 0){
@@ -442,7 +442,9 @@ bmap(struct inode *ip, uint bn)
   bn -= NINDIRECT;
 
   if (bn < DINDIRECT) {
-    uint inner = bn % NINDIRECT, outer = bn / NINDIRECT;
+    uint inner = bn >> 8, outer = bn & (NINDIRECT-1);
+    uint addr2, addr3, *a2;
+    struct buf *bp2;
 
     // Load indirect block, allocating if necessary.
     if((addr = ip->addrs[NDIRECT+1]) == 0){
@@ -456,10 +458,14 @@ bmap(struct inode *ip, uint bn)
 
     if ((addr2 = a[outer]) == 0) {
       addr2 = balloc(ip->dev);
-      if (addr2 == 0) return 0;
+      if (addr2 == 0) {
+        brelse(bp);
+        return 0;
+      }
       a[outer] = addr2;
       log_write(bp);
     }
+    brelse(bp);
 
     bp2 = bread(ip->dev, addr2);
     a2 = (uint*) bp2->data;
@@ -473,7 +479,6 @@ bmap(struct inode *ip, uint bn)
     }
 
     brelse(bp2);
-    brelse(bp);
     return addr3;
   }
 
