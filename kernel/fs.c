@@ -405,7 +405,7 @@ ireclaim(int dev)
 static uint
 bmap(struct inode *ip, uint bn)
 {
-  uint addr, *ipaddrs, *ipdev, *a;
+  uint addr, *ipaddrs, ipdev, *a;
   struct buf *bp;
 
   ipaddrs = ip->addrs;
