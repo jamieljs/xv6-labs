@@ -405,15 +405,18 @@ ireclaim(int dev)
 static uint
 bmap(struct inode *ip, uint bn)
 {
-  uint addr, *a;
+  uint addr, ipaddrs, ipdev, *a;
   struct buf *bp;
 
+  ipaddrs = ip->addrs;
+  ipdev = ip->dev;
+
   if(bn < NDIRECT){
-    if((addr = ip->addrs[bn]) == 0){
-      addr = balloc(ip->dev);
+    if((addr = ipaddrs[bn]) == 0){
+      addr = balloc(ipdev);
       if(addr == 0)
         return 0;
-      ip->addrs[bn] = addr;
+      ipaddrs[bn] = addr;
     }
     return addr;
   }
@@ -421,16 +424,16 @@ bmap(struct inode *ip, uint bn)
 
   if(bn < NINDIRECT){
     // Load indirect block, allocating if necessary.
-    if((addr = ip->addrs[NDIRECT]) == 0){
-      addr = balloc(ip->dev);
+    if((addr = ipaddrs[NDIRECT]) == 0){
+      addr = balloc(ipdev);
       if(addr == 0)
         return 0;
-      ip->addrs[NDIRECT] = addr;
+      ipaddrs[NDIRECT] = addr;
     }
-    bp = bread(ip->dev, addr);
+    bp = bread(ipdev, addr);
     a = (uint*)bp->data;
     if((addr = a[bn]) == 0){
-      addr = balloc(ip->dev);
+      addr = balloc(ipdev);
       if(addr){
         a[bn] = addr;
         log_write(bp);
@@ -443,43 +446,41 @@ bmap(struct inode *ip, uint bn)
 
   if (bn < DINDIRECT) {
     uint inner = bn >> 8, outer = bn & (NINDIRECT-1);
-    uint addr2, addr3, *a2;
-    struct buf *bp2;
 
     // Load indirect block, allocating if necessary.
-    if((addr = ip->addrs[NDIRECT+1]) == 0){
-      addr = balloc(ip->dev);
+    if((addr = ipaddrs[NDIRECT+1]) == 0){
+      addr = balloc(ipdev);
       if(addr == 0)
         return 0;
-      ip->addrs[NDIRECT+1] = addr;
+      ipaddrs[NDIRECT+1] = addr;
     }
-    bp = bread(ip->dev, addr);
+    bp = bread(ipdev, addr);
     a = (uint*)bp->data;
 
-    if ((addr2 = a[outer]) == 0) {
-      addr2 = balloc(ip->dev);
-      if (addr2 == 0) {
+    if ((addr = a[outer]) == 0) {
+      addr = balloc(ipdev);
+      if (addr == 0) {
         brelse(bp);
         return 0;
       }
-      a[outer] = addr2;
+      a[outer] = addr;
       log_write(bp);
     }
     brelse(bp);
 
-    bp2 = bread(ip->dev, addr2);
-    a2 = (uint*) bp2->data;
+    bp = bread(ipdev, addr);
+    a = (uint*) bp->data;
 
-    if ((addr3 = a2[inner]) == 0) {
-      addr3 = balloc(ip->dev);
-      if (addr3) {
-        a2[inner] = addr3;
-        log_write(bp2);
+    if ((addr = a[inner]) == 0) {
+      addr = balloc(ipdev);
+      if (addr) {
+        a[inner] = addr;
+        log_write(bp);
       }
     }
 
-    brelse(bp2);
-    return addr3;
+    brelse(bp);
+    return addr;
   }
 
   panic("bmap: out of range");
