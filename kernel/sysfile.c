@@ -519,6 +519,9 @@ sys_mmap(void) {
   struct proc *p = myproc();
   struct file *f = p->ofile[fd];
   if (f == 0) return -1;
+  if ((flags & MAP_SHARED) && (prot & PROT_WRITE) && !f->writable) {
+      return -1;
+  }
 
   struct vma *v = 0;
   for(int i = 0; i < MAX_VMA; i++){
@@ -566,11 +569,13 @@ sys_munmap(void) {
     if(!pte || !(*pte & PTE_V)) continue;
 
     if((v->flags & MAP_SHARED) && (v->prot & PROT_WRITE)) {
+      begin_op();
       ilock(v->f->ip);
       writei(v->f->ip, 0, PTE2PA(*pte), v->offset + (a - v->start), PGSIZE);
       iunlock(v->f->ip);
+      end_op();
     }
-    uvmunmap(p->pagetable, a, PGSIZE, 1);
+    uvmunmap(p->pagetable, a, 1, 1);
   }
 
   if (start == v->start && end == v->end) {
