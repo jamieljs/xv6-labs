@@ -7,6 +7,9 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "fs.h"
+#include "fcntl.h"
+#include "sleeplock.h"
+#include "file.h"
 
 /*
  * the kernel's page table.
@@ -470,6 +473,56 @@ vmfault(pagetable_t pagetable, uint64 va, int read)
     return 0;
   }
   return mem;
+}
+
+uint64
+find_vma(struct proc *p, uint64 addr)
+{
+  for (int i = 0; i < MAX_VMA; i++) {
+    if (p->vmas[i].used) {
+      if (addr >= p->vmas[i].start && addr < p->vmas[i].end) {
+        return (uint64)(&p->vmas[i]);
+      }
+    }
+  }
+  return 0;
+}
+
+int
+mmap_fault(pagetable_t pagetable, uint64 addr, int read)
+{
+  struct proc *p = myproc();
+  struct vma *v = (struct vma *)find_vma(p, addr);
+  if (v == 0) return -1;
+
+  if (!read && !(v->prot & PROT_WRITE)) return -1;
+  
+  addr = PGROUNDDOWN(addr);
+  pte_t *pte = walk(p->pagetable, addr, 0);
+  if(pte && (*pte & PTE_V)) return 0;
+
+  uint64 mem = (uint64) kalloc();
+  if (mem == 0) return -1;
+  memset((void*)mem, 0, PGSIZE);
+
+  ilock(v->f->ip);
+  int nread = readi(v->f->ip, 0, mem, v->offset + addr - v->start, PGSIZE);
+  iunlock(v->f->ip);
+  if (nread < 0) {
+    kfree((void*)mem);
+    return -1;
+  }
+
+  uint64 perm = PTE_U | PTE_R;
+  if (v->prot & PROT_WRITE) {
+    perm |= PTE_W;
+  }
+
+  if (mappages(p->pagetable, addr, PGSIZE, mem, perm) != 0) {
+    kfree((void*)mem);
+    return -1;
+  }
+  return 0;
 }
 
 int

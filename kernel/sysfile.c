@@ -503,3 +503,85 @@ sys_pipe(void)
   }
   return 0;
 }
+
+uint64
+sys_mmap(void) {
+  uint64 addr;
+  int len, prot, flags, fd, offset;
+
+  argaddr(0, &addr);
+  argint(1, &len);
+  argint(2, &prot);
+  argint(3, &flags);
+  argint(4, &fd);
+  argint(5, &offset);
+
+  struct proc *p = myproc();
+  struct file *f = p->ofile[fd];
+  if (f == 0) return -1;
+
+  struct vma *v = 0;
+  for(int i = 0; i < MAX_VMA; i++){
+      if(p->vmas[i].used == 0){
+          v = &p->vmas[i];
+          break;
+      }
+  }
+  if(v == 0)
+      return -1;
+  v->used = 1;
+
+  uint64 base = PGROUNDUP(p->mmap_base);
+  uint64 end  = base + PGROUNDUP(len);
+
+  v->start = base;
+  v->end = end;
+  v->len = len;
+  v->prot = prot;
+  v->flags = flags;
+  v->f = filedup(f);
+  v->offset = offset;
+
+  p->mmap_base = end;
+
+  return base;
+}
+
+uint64
+sys_munmap(void) {
+  uint64 addr;
+  int len;
+
+  argaddr(0, &addr);
+  argint(1, &len);
+
+  struct proc *p = myproc();
+  struct vma *v = (struct vma *)find_vma(p, addr);
+
+  uint64 start = PGROUNDDOWN(addr);
+  uint64 end = PGROUNDUP(addr + len);
+  
+  for(uint64 a = start; a < end; a += PGSIZE) {
+    pte_t *pte = walk(p->pagetable, a, 0);
+    if(!pte || !(*pte & PTE_V)) continue;
+
+    if((v->flags & MAP_SHARED) && (v->prot & PROT_WRITE)) {
+      ilock(v->f->ip);
+      writei(v->f->ip, 0, PTE2PA(*pte), v->offset + (a - v->start), PGSIZE);
+      iunlock(v->f->ip);
+    }
+    uvmunmap(p->pagetable, a, PGSIZE, 1);
+  }
+
+  if (start == v->start && end == v->end) {
+    fileclose(v->f);
+    v->used = 0;
+  } else if (start == v->start) {
+    v->start = end;
+    v->offset += end-start;
+  } else if (end == v->end) {
+    v->end = start;
+  }
+
+  return 0;
+}
