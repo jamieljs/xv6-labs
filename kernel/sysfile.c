@@ -560,33 +560,11 @@ sys_munmap(void) {
 
   struct proc *p = myproc();
   struct vma *v = (struct vma *)find_vma(p, addr);
+  if (v == 0) return -1;
 
   uint64 start = PGROUNDDOWN(addr);
   uint64 end = PGROUNDUP(addr + len);
   
-  for(uint64 a = start; a < end; a += PGSIZE) {
-    pte_t *pte = walk(p->pagetable, a, 0);
-    if(!pte || !(*pte & PTE_V)) continue;
-
-    if((v->flags & MAP_SHARED) && (v->prot & PROT_WRITE)) {
-      begin_op();
-      ilock(v->f->ip);
-      writei(v->f->ip, 0, PTE2PA(*pte), v->offset + (a - v->start), PGSIZE);
-      iunlock(v->f->ip);
-      end_op();
-    }
-    uvmunmap(p->pagetable, a, 1, 1);
-  }
-
-  if (start == v->start && end == v->end) {
-    fileclose(v->f);
-    v->used = 0;
-  } else if (start == v->start) {
-    v->start = end;
-    v->offset += end-start;
-  } else if (end == v->end) {
-    v->end = start;
-  }
-
+  unmap_vma(p, v, start, end);
   return 0;
 }

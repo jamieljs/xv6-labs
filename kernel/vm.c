@@ -525,6 +525,52 @@ mmap_fault(pagetable_t pagetable, uint64 addr, int read)
   return 0;
 }
 
+void
+unmap_vma(struct proc *p, struct vma *v, uint64 start, uint64 end)
+{
+  struct inode *ip = v->f->ip;
+
+  for (uint64 a = start; a < end; a += PGSIZE) {
+    pte_t *pte = walk(p->pagetable, a, 0);
+    if (!pte || !(*pte & PTE_V))
+      continue;
+
+    if ((v->flags & MAP_SHARED) && (v->prot & PROT_WRITE)) {
+      uint64 pageoffset = v->offset + (a - v->start);
+
+      ilock(ip);
+      uint64 filesize = ip->size;
+      uint64 remaining = 0;
+
+      if (filesize > pageoffset)
+        remaining = filesize - pageoffset;
+
+      uint64 nbytes = remaining < PGSIZE ? remaining : PGSIZE;
+
+      if (nbytes > 0) {
+        begin_op();
+        uint64 pa = PTE2PA(*pte);
+        writei(ip, 0, pa, pageoffset, nbytes);
+        end_op();
+      }
+
+      iunlock(ip);
+    }
+
+    uvmunmap(p->pagetable, a, 1, 1);
+  }
+
+  if (start == v->start && end == v->end) {
+    fileclose(v->f);
+    v->used = 0;
+  } else if (start == v->start) {
+    v->start = end;
+    v->offset += end-start;
+  } else if (end == v->end) {
+    v->end = start;
+  }
+}
+
 int
 ismapped(pagetable_t pagetable, uint64 va)
 {

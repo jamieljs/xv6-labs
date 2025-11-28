@@ -1,6 +1,7 @@
 #ifdef LAB_MMAP
 typedef unsigned long size_t;
 typedef long int off_t;
+struct vma;
 #endif
 struct buf;
 struct context;
@@ -188,6 +189,7 @@ int             ismapped(pagetable_t, uint64);
 uint64          vmfault(pagetable_t, uint64, int);
 uint64          find_vma(struct proc *, uint64);
 int             mmap_fault(pagetable_t, uint64, int);
+void            unmap_vma(struct proc *, struct vma *, uint64, uint64);
 #if defined(LAB_PGTBL) || defined(SOL_MMAP)
 void            vmprint(pagetable_t);
 #endif

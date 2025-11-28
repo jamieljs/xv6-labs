@@ -298,6 +298,16 @@ kfork(void)
   release(&wait_lock);
 
   acquire(&np->lock);
+  for (int i = 0; i < MAX_VMA; i++) {
+    if (p->vmas[i].used) {
+      np->vmas[i] = p->vmas[i];
+      if (np->vmas[i].f) np->vmas[i].f = filedup(p->vmas[i].f);
+    } else {
+      np->vmas[i].used = 0;
+    }
+  }
+  np->mmap_base = p->mmap_base;
+
   np->state = RUNNABLE;
   release(&np->lock);
 
@@ -329,6 +339,13 @@ kexit(int status)
 
   if(p == initproc)
     panic("init exiting");
+
+  for (int i = 0; i < MAX_VMA; i++) {
+    struct vma *v = &p->vmas[i];
+    if (p->vmas[i].used) {
+      unmap_vma(p, v, v->start, v->end);
+    }
+  }
 
   // Close all open files.
   for(int fd = 0; fd < NOFILE; fd++){
